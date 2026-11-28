@@ -32,8 +32,8 @@ Geospatial and sentiment analysis of how European consumers discuss sustainable 
 | Query | `"sustainable coffee"`, `"fair trade coffee"`, `"eco coffee"` |
 | Language | English |
 | Geography | Europe (15–20 countries) |
-| Sentiment engine | VADER + AFINN lexicon |
-| Mapping library | `sf` + `rnaturalearth` + `ggplot2` |
+| Sentiment engine | Bing lexicon (bundled with `tidytext`) |
+| Mapping library | `sf` + `rnaturalearthdata` + `ggplot2` |
 
 ---
 
@@ -44,17 +44,18 @@ Sustainable-coffee-perceptions-europe/
 │
 ├── Sustainable-coffee/
 │   ├── data/
-│   │   ├── raw/                    # Raw API response (git-ignored)
-│   │   └── processed/              # Cleaned + enriched data (git-ignored)
+│   │   ├── raw/                    # Raw tweets (mock sample committed)
+│   │   └── processed/              # Cleaned + enriched data (committed)
 │   │
 │   ├── scripts/
 │   │   ├── 01_data_collection.R    # X API auth + tweet collection
 │   │   ├── 02_data_cleaning.R      # Text cleaning + feature engineering
-│   │   ├── 03_sentiment_analysis.R # VADER + AFINN sentiment scoring
+│   │   ├── 03_sentiment_analysis.R # Bing lexicon sentiment scoring
 │   │   ├── 04_geospatial_analysis.R# Maps and regional analysis
-│   │   └── run_all.R               # Master script (runs 01–04 in order)
+│   │   ├── run_all.R               # Master script (runs 01–04 in order)
+│   │   └── test_tidy_page.R        # Self-check for the X API parser (no token needed)
 │   │
-│   └── outputs/                    # PNG maps + charts (git-ignored)
+│   └── outputs/                    # PNG maps + charts (committed)
 │
 ├── .env.example                    # Template for API credentials
 ├── .gitignore
@@ -67,27 +68,28 @@ Sustainable-coffee-perceptions-europe/
 
 ### Prerequisites
 
-- **R** ≥ 4.2 ([download](https://cran.r-project.org/))
-- **RStudio** (recommended, [download](https://posit.co/download/rstudio-desktop/))
-- An **X Developer Account** with API v2 access
+- **R** ≥ 4.2 ([download](https://cran.r-project.org/)). Tested with R 4.4.1 on Windows 11.
+- **RStudio** (optional, [download](https://posit.co/download/rstudio-desktop/))
+- An **X Developer Account** with API v2 access, only if you want real tweets. Without one the pipeline runs on mock data.
+
+On Windows the R installer does not add R to `PATH`. Either add `C:\Program Files\R\R-4.4.1in` to `PATH`, or call `Rscript` by its full path (shown below).
 
 ### Clone the Repository
 
 ```bash
-git clone https://github.com/<your-username>/Sustainable-coffee-perceptions-europe.git
-cd Sustainable-coffee-perceptions-europe
+git clone https://github.com/Anesu-Chimbi/Sustainable-coffee-perceptions-EU.git
+cd Sustainable-coffee-perceptions-EU
 ```
 
 ### Install R Packages
 
-All required packages are installed automatically when you run the scripts. To install them manually upfront:
+`01_data_collection.R` installs any missing packages on first run. To install them upfront instead:
 
 ```r
 install.packages(c(
   "httr2", "jsonlite", "dplyr", "readr", "lubridate", "dotenv", "here",
-  "stringr", "tidyr", "tidytext", "textdata", "vader", "ggplot2",
-  "sf", "rnaturalearth", "rnaturalearthdata", "viridis",
-  "ggrepel", "patchwork", "scales", "forcats"
+  "stringr", "tidyr", "tidytext", "ggplot2", "forcats", "scales",
+  "sf", "rnaturalearthdata", "viridis", "ggrepel", "patchwork"
 ))
 ```
 
@@ -146,6 +148,8 @@ BEARER_TOKEN=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAbcdef...
 
 #### API Tier Comparison
 
+> ⚠️ X has changed its API tiers and prices several times. The table below may be out of date: check the [developer portal](https://developer.x.com/) for current limits before paying for access.
+
 | Feature | Free | Basic ($100/mo) |
 |---|---|---|
 | Recent search (7 days) | ✅ 500k tweets/month | ✅ 10M tweets/month |
@@ -160,9 +164,24 @@ BEARER_TOKEN=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAbcdef...
 
 ### Option A — Run All Scripts at Once
 
+From a terminal in the project root (PowerShell on Windows; use plain `Rscript` if R is on your `PATH`):
+
+```powershell
+& "C:\Program Files\R\R-4.4.1in\Rscript.exe" Sustainable-coffee/scripts/run_all.R
+```
+
+Or in R / RStudio, with the project open (the `.Rproj` file):
+
 ```r
-# In R or RStudio, from the project root:
 source("Sustainable-coffee/scripts/run_all.R")
+```
+
+A full run on mock data takes about 30 seconds and finishes with `🎉 Pipeline Complete!`. It rewrites everything in `data/` and `outputs/`.
+
+To check the X API parser without a token:
+
+```powershell
+& "C:\Program Files\R\R-4.4.1in\Rscript.exe" Sustainable-coffee/scripts/test_tidy_page.R
 ```
 
 ### Option B — Run Scripts Individually
@@ -232,6 +251,9 @@ All outputs are saved to `Sustainable-coffee/outputs/`:
 - **Geo-tagging rate:** Only ~1–3% of tweets include precise coordinates. Country-level analysis uses `place` metadata, which is more common.
 - **Language:** Query filters for English (`lang:en`). Tweets from non-English-speaking countries (e.g. Germany, France) may be under-represented.
 - **Time window:** Free tier search covers the last **7 days** only. Re-run regularly to build a longitudinal dataset.
+- **Mock data limits:** The mock tweets are 15 fixed sentences, and none of them scores negative, so every country shows 0% negative and the maps look uniformly positive. Treat the mock results as a pipeline test, not as findings.
+- **"Fair" counts as positive:** The Bing lexicon scores the word "fair" as positive, so every "fair trade" tweet gets a positive bump. Worth handling before drawing conclusions from real data.
+- **Real API path:** The code that turns X API responses into the pipeline's columns is checked by `test_tidy_page.R` against a fake response, but has not yet been run against the live API.
 - **Mock data:** The simulated dataset uses realistic country distributions based on known European social media usage patterns, and is suitable for developing and testing the pipeline.
 
 ---
@@ -245,4 +267,4 @@ All outputs are saved to `Sustainable-coffee/outputs/`:
 
 ---
 
-*Last updated: May 2026*
+*Last updated: November 2026*
