@@ -35,7 +35,8 @@ cat(sprintf("📍 Geo-tagged tweets available: %d\n", nrow(geo_tweets)))
 # countries50 is an sf-compatible SpatialPolygonsDataFrame in rnaturalearthdata
 europe_sf <- sf::st_as_sf(rnaturalearthdata::countries50) |>
   filter(continent == "Europe") |>
-  select(iso_a2, name, geometry)
+  # iso_a2 is "-99" for France and Norway in Natural Earth; iso_a2_eh has FR/NO
+  select(iso_a2 = iso_a2_eh, name, geometry)
 
 # Crop to visible Europe (excludes far-east Russia)
 europe_bbox <- st_bbox(c(xmin = -25, xmax = 45, ymin = 34, ymax = 72),
@@ -153,7 +154,8 @@ ggsave(file.path(out_dir, "map_bubble.png"),          p4, width = 8, height = 7,
 combined <- (p1 | p2) / (p3 | p4) +
   plot_annotation(
     title   = "Sustainable Coffee on X — European Geospatial Analysis",
-    caption = "Data: X API v2 (mock) | Lexicon: Bing (tidytext) | Maps: rnaturalearth",
+    caption = sprintf("Data: X API v2%s | Lexicon: Bing (tidytext) | Maps: rnaturalearth",
+                      if (isTRUE(any(tweets$is_mock))) " (mock)" else ""),
     theme   = theme(
       plot.title   = element_text(face = "bold", hjust = 0.5, size = 15),
       plot.caption = element_text(colour = "grey55", size = 8)

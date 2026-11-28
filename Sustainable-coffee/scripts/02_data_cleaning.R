@@ -19,7 +19,8 @@ cat("=== Data Cleaning Pipeline ===\n")
 raw_path <- here("Sustainable-coffee/data/raw/tweets_raw.csv")
 if (!file.exists(raw_path)) stop("❌ Raw data not found. Run 01_data_collection.R first.")
 
-tweets_raw <- read_csv(raw_path, show_col_types = FALSE)
+# Read created_at as text so ymd_hms() below parses it, rather than readr guessing
+tweets_raw <- read_csv(raw_path, col_types = cols(created_at = col_character()))
 cat(sprintf("📥 Loaded %d raw tweets\n", nrow(tweets_raw)))
 
 # ── 2. Text Cleaning Functions ─────────────────────────────────────────────────
@@ -40,10 +41,7 @@ extract_hashtags <- function(text) {
 # ── 3. Clean & Enrich ──────────────────────────────────────────────────────────
 tweets_clean <- tweets_raw |>
   mutate(
-    created_at  = as.POSIXct(
-                    sub("Z$", "", created_at),
-                    format = "%Y-%m-%dT%H:%M:%S", tz = "UTC"
-                  ),
+    created_at  = ymd_hms(created_at, tz = "UTC"),  # handles "...T10:00:00.000Z" and "... 10:00:00"
     date        = as_date(created_at),
     month       = floor_date(created_at, "month"),
     hour        = hour(created_at),

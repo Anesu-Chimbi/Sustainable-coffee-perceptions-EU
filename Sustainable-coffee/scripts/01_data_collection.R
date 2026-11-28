@@ -5,7 +5,12 @@
 # =============================================================================
 
 # ── 1. Install & Load Dependencies ────────────────────────────────────────────
-packages <- c("httr2", "jsonlite", "dplyr", "readr", "lubridate", "dotenv")
+# Every package used by scripts 01–04, so a fresh machine installs them all here
+packages <- c(
+  "httr2", "jsonlite", "dplyr", "readr", "lubridate", "dotenv", "here",
+  "stringr", "tidyr", "tidytext", "ggplot2", "forcats", "scales",
+  "sf", "rnaturalearthdata", "viridis", "ggrepel", "patchwork"
+)
 
 installed <- rownames(installed.packages())
 to_install <- packages[!packages %in% installed]
@@ -16,7 +21,6 @@ library(jsonlite)
 library(dplyr)
 library(readr)
 library(lubridate)
-# dotenv not available; see header comment for manual token loading
 
 # ── 2. Load API Credentials from .env ─────────────────────────────────────────
 # Create a .env file in the project root with:
@@ -97,10 +101,10 @@ fetch_tweets <- function(bearer_token, query, max_results = 100, n_pages = 10) {
 
     if (is.null(resp)) break
 
-    body <- resp_body_json(resp, simplifyVector = TRUE)
+    body <- resp_body_json(resp, simplifyVector = FALSE)
 
-    if (!is.null(body$data)) {
-      all_tweets[[page]] <- body$data
+    if (length(body$data) > 0) {
+      all_tweets[[page]] <- tidy_page(body)
     }
 
     next_token <- body$meta$next_token
@@ -115,7 +119,38 @@ fetch_tweets <- function(bearer_token, query, max_results = 100, n_pages = 10) {
     return(generate_mock_tweets(n = 1000))
   }
 
-  bind_rows(all_tweets)
+  tweets <- bind_rows(all_tweets)
+  # Keep European places and tweets with no place; drop places outside Europe
+  filter(tweets, is.na(country_code) | country_code %in% EUROPEAN_COUNTRIES)
+}
+
+# ── 4b. Flatten one API page into the columns 02_data_cleaning.R expects ──────
+# Location comes from the tweet's exact point if present, else the centre of
+# its tagged place's bounding box. Tweets without a place get NA location.
+tidy_page <- function(body) {
+  places <- body$includes$places
+  place_ids <- vapply(places, function(p) p$id, "")
+
+  num_or_na <- function(x) if (is.null(x)) NA_real_ else as.numeric(x)
+
+  rows <- lapply(body$data, function(t) {
+    place  <- if (!is.null(t$geo$place_id)) places[match(t$geo$place_id, place_ids)][[1]] else NULL
+    point  <- t$geo$coordinates$coordinates          # [lon, lat], rarely present
+    bbox   <- place$geo$bbox                          # [west, south, east, north]
+    lon <- if (!is.null(point)) point[[1]] else if (!is.null(bbox)) (bbox[[1]] + bbox[[3]]) / 2 else NULL
+    lat <- if (!is.null(point)) point[[2]] else if (!is.null(bbox)) (bbox[[2]] + bbox[[4]]) / 2 else NULL
+    tibble(
+      tweet_id     = t$id,
+      text         = t$text,
+      created_at   = t$created_at,
+      country      = if (is.null(place$country)) NA_character_ else place$country,
+      country_code = if (is.null(place$country_code)) NA_character_ else place$country_code,
+      latitude     = num_or_na(lat),
+      longitude    = num_or_na(lon),
+      is_mock      = FALSE
+    )
+  })
+  bind_rows(rows)
 }
 
 # ── 5. Mock Data Generator (Development / Fallback) ───────────────────────────
@@ -178,8 +213,10 @@ generate_mock_tweets <- function(n = 1000, seed = 42) {
   tibble(
     tweet_id     = paste0("mock_", seq_len(n)),
     text         = sample(texts, n, replace = TRUE),
-    created_at   = as.character(
-      as.POSIXct("2024-01-01") + runif(n, 0, 365 * 24 * 3600)
+    # Same ISO 8601 format the X API returns, so 02 parses both the same way
+    created_at   = format(
+      as.POSIXct("2024-01-01", tz = "UTC") + runif(n, 0, 365 * 24 * 3600),
+      "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"
     ),
     country      = country_names,
     country_code = country_code_vec,
